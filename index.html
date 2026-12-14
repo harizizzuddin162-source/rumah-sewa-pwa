@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1F5D4A">
+<title>Rumah Sewa Segamat</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+  body{font-family:'Bricolage Grotesque',system-ui,sans-serif;background:#EEF3F0;color:#14231C}
+  .card{background:#fff;border:1px solid #D5E0D9;border-radius:14px}
+  .btn{border-radius:10px;padding:.6rem 1rem;font-weight:600;font-size:.9rem;transition:background .15s}
+  .btn-main{background:#1F5D4A;color:#fff}.btn-main:hover{background:#174838}
+  .btn-line{border:1px solid #1F5D4A;color:#1F5D4A;background:#fff}.btn-line:hover{background:#E4EFE9}
+  .btn-sm{padding:.35rem .7rem;font-size:.8rem}
+  .badge{display:inline-block;border-radius:999px;padding:.2rem .65rem;font-size:.78rem;font-weight:600}
+  .st-sah{background:#D9F0E1;color:#16623A}.st-tunggu{background:#FCEFC3;color:#7A5600}
+  .st-belum{background:#FBDCD6;color:#9B2C1B}.st-lewat{background:#9B2C1B;color:#fff}
+  input,select{border:1px solid #BFCFC6;border-radius:10px;padding:.6rem .75rem;width:100%;background:#fff}
+  :focus-visible{outline:3px solid #E0A526;outline-offset:2px}
+  .tab{padding:.55rem 1.1rem;border-radius:10px;font-weight:600;color:#fff;opacity:.7}
+  .tab.on{background:#fff;color:#1F5D4A;opacity:1}
+</style>
+</head>
+<body>
+<header style="background:#1F5D4A" class="text-white">
+  <div class="max-w-3xl mx-auto px-4 py-5">
+    <h1 class="text-2xl font-extrabold">Rumah Sewa Segamat</h1>
+    <p class="text-sm opacity-80">Bayaran sewa dan bil utiliti bulanan</p>
+    <nav class="flex gap-2 mt-4" id="tabs"></nav>
+  </div>
+</header>
+<main id="app" class="max-w-3xl mx-auto px-4 py-6"></main>
+
+<div id="modal" class="hidden fixed inset-0 bg-black/60 items-center justify-center p-4 z-50">
+  <div class="card p-4 max-w-sm w-full">
+    <div id="modalBody"></div>
+    <button class="btn btn-main w-full mt-3" data-act="closeModal">Tutup</button>
+  </div>
+</div>
+<div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 text-white px-4 py-2 rounded-lg text-sm z-50" style="background:#14231C"></div>
+
+<script>
+/* ===== DATA DUMMY (Fasa 1). Fasa 3 akan ganti dengan data dari Google Sheets. ===== */
+const ADMIN_PIN = "1234"; // Demo sahaja. Dalam versi sebenar, PIN disemak di server (Code.gs).
+const BANK = { nama: "Ahmad bin Ali (Demo)", bank: "Maybank", no: "1234 5678 9012" };
+const BULAN = ["Januari","Februari","Mac","April","Mei","Jun","Julai","Ogos","September","Oktober","November","Disember"];
+
+const tenants = [
+  ["P01","Ali bin Abu","2024000001","60123450001"],
+  ["P02","Siti Aminah","2024000002","60123450002"],
+  ["P03","Muhammad Haziq","2024000003","60123450003"],
+  ["P04","Nur Aisyah","2024000004","60123450004"],
+  ["P05","Farid Danial","2024000005","60123450005"],
+  ["P06","Aina Sofea","2024000006","60123450006"],
+  ["P07","Zulkifli Hakim","2024000007","60123450007"],
+  ["P08","Intan Batrisya","2024000008","60123450008"]
+].map(([id,nama,matrik,tel]) => ({ id, nama, matrik, tel, sewa: 150, status: "Aktif" }));
+
+const PLACEHOLDER = "data:image/svg+xml;utf8," + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#EEF3F0"/><text x="150" y="105" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#14231C">Resit contoh (demo)</text></svg>');
+
+let bill = { bulan: "2026-12", tnb: 88, air: 24, wifi: 0, akhir: "2026-12-07" };
+let pay = {};
+const seed = { P01:"Sah", P02:"Sah", P03:"Sah", P04:"Menunggu", P05:"Sah", P06:"Belum", P07:"Sah", P08:"Belum" };
+tenants.forEach(t => pay[t.id] = { status: seed[t.id], resit: seed[t.id] === "Belum" ? null : PLACEHOLDER });
+
+const S = { view: "student", me: null, admin: false, file: null };
+
+/* ===== PEMBANTU ===== */
+const rm = n => "RM" + n.toFixed(2);
+const aktif = () => tenants.filter(t => t.status === "Aktif");
+const utiliti = () => Math.ceil(((bill.tnb + bill.air + bill.wifi) / Math.max(aktif().length,1)) * 100) / 100; // ROUNDUP 2 tempat perpuluhan
+const jumlah = t => t.sewa + utiliti();
+const bulanLabel = b => { const [y,m] = b.split("-"); return BULAN[+m-1] + " " + y; };
+const lewat = () => new Date() > new Date(bill.akhir + "T23:59:59");
+function statusOf(t){
+  const s = pay[t.id].status;
+  if (s === "Belum" && lewat()) return "Tertunggak";
+  return s;
+}
+const badge = s => {
+  const m = { Sah:["st-sah","Sah"], Menunggu:["st-tunggu","Menunggu pengesahan"], Belum:["st-belum","Belum bayar"], Tertunggak:["st-lewat","Tertunggak"] }[s];
+  return `<span class="badge ${m[0]}">${m[1]}</span>`;
+};
+const $ = id => document.getElementById(id);
+function toast(msg){ const el = $("toast"); el.textContent = msg; el.classList.remove("hidden");
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.add("hidden"), 2500); }
+function openModal(html){ $("modalBody").innerHTML = html; $("modal").classList.replace("hidden","flex"); }
+function closeModal(){ $("modal").classList.replace("flex","hidden"); }
+
+/* ===== PAPARAN ===== */
+function render(){
+  $("tabs").innerHTML = ["student","admin"].map(v =>
+    `<button class="tab ${S.view===v?"on":""}" data-act="view" data-v="${v}">${v==="student"?"Pelajar":"Admin"}</button>`).join("");
+  $("app").innerHTML = S.view === "student" ? studentView() : adminView();
+}
+
+function studentView(){
+  if (!S.me) return `
+    <section class="card p-5">
+      <h2 class="text-lg font-bold mb-1">Semak bil anda</h2>
+      <p class="text-sm mb-4" style="color:#4A5F55">Pilih nama dan masukkan 4 digit terakhir No. Matrik.</p>
+      <label class="text-sm font-semibold">Nama</label>
+      <select id="selNama" class="mb-3 mt-1">${tenants.map(t => `<option value="${t.id}">${t.nama}</option>`).join("")}</select>
+      <label class="text-sm font-semibold">4 digit terakhir No. Matrik</label>
+      <input id="inMatrik" class="mt-1 mb-4" inputmode="numeric" maxlength="4" placeholder="0001">
+      <button class="btn btn-main w-full" data-act="login">Masuk</button>
+      <p class="text-xs mt-3" style="color:#4A5F55">Demo: pilih Ali bin Abu dan masukkan 0001.</p>
+    </section>`;
+
+  const t = tenants.find(x => x.id === S.me), st = statusOf(t), u = utiliti();
+  let aksi;
+  if (st === "Sah") aksi = `<p class="font-semibold" style="color:#16623A">Bayaran bulan ini sudah disahkan. Terima kasih.</p>`;
+  else if (st === "Menunggu") aksi = `<p class="font-semibold" style="color:#7A5600">Resit anda sudah dihantar. Menunggu pemilik rumah menyemak.</p>`;
+  else aksi = `
+    <label class="text-sm font-semibold">Gambar resit pembayaran</label>
+    <input id="inResit" type="file" accept="image/*" class="mt-1 mb-3">
+    <img id="prev" class="hidden rounded-lg mb-3 max-h-60" alt="Pratonton resit">
+    <button class="btn btn-main w-full" data-act="hantar">Hantar bukti bayaran</button>`;
+
+  const hist = [["2026-11",164,"Sah"],["2026-10",161.5,"Sah"]].map(([b,j,s]) =>
+    `<li class="flex justify-between py-2 border-t" style="border-color:#E3ECE6"><span>${bulanLabel(b)}</span><span>${rm(j)} ${badge(s)}</span></li>`).join("");
+
+  return `
+    <section class="card p-5 mb-4">
+      <div class="flex justify-between items-start gap-3">
+        <div><p class="text-sm" style="color:#4A5F55">Bil ${bulanLabel(bill.bulan)}</p><h2 class="text-xl font-extrabold">${t.nama}</h2></div>
+        ${badge(st)}
+      </div>
+      <dl class="mt-4 text-sm">
+        <div class="flex justify-between py-1"><dt>Sewa bulanan</dt><dd>${rm(t.sewa)}</dd></div>
+        <div class="flex justify-between py-1"><dt>Kongsi bil api, air dan WiFi (${aktif().length} orang)</dt><dd>${rm(u)}</dd></div>
+        <div class="flex justify-between pt-3 mt-2 border-t text-lg font-extrabold" style="border-color:#D5E0D9"><dt>Jumlah perlu bayar</dt><dd>${rm(jumlah(t))}</dd></div>
+      </dl>
+      <p class="text-sm mt-2">Bayar sebelum <strong>${bill.akhir.split("-").reverse().join("/")}</strong></p>
+    </section>
+    <section class="card p-5 mb-4">
+      <h3 class="font-bold mb-2">Akaun pembayaran</h3>
+      <p class="text-sm">${BANK.bank} &middot; ${BANK.nama}</p>
+      <div class="flex items-center justify-between gap-3 mt-2">
+        <span class="text-xl font-extrabold">${BANK.no}</span>
+        <button class="btn btn-line btn-sm" data-act="salin">Salin no. akaun</button>
+      </div>
+    </section>
+    <section class="card p-5 mb-4">${aksi}</section>
+    <section class="card p-5 mb-4"><h3 class="font-bold mb-1">Sejarah bayaran</h3><ul class="text-sm">${hist}</ul></section>
+    <button class="btn btn-line" data-act="logout">Keluar</button>`;
+}
+
+function adminView(){
+  if (!S.admin) return `
+    <section class="card p-5 max-w-sm">
+      <h2 class="text-lg font-bold mb-3">Masuk sebagai pemilik rumah</h2>
+      <input id="inPin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN" class="mb-3">
+      <button class="btn btn-main w-full" data-act="pin">Buka dashboard</button>
+      <p class="text-xs mt-3" style="color:#4A5F55">PIN demo: 1234</p>
+    </section>`;
+
+  const rows = tenants.filter(t => t.status === "Aktif");
+  const total = rows.reduce((s,t) => s + jumlah(t), 0);
+  const masuk = rows.filter(t => pay[t.id].status === "Sah").reduce((s,t) => s + jumlah(t), 0);
+  const tunggu = rows.filter(t => pay[t.id].status === "Menunggu").length;
+  const belum = rows.filter(t => pay[t.id].status === "Belum").length;
+  const pct = total ? Math.round(masuk / total * 100) : 0;
+
+  const list = rows.map(t => {
+    const st = statusOf(t);
+    let btn = "";
+    if (st === "Menunggu") btn = `<button class="btn btn-line btn-sm" data-act="resit" data-id="${t.id}">Lihat resit</button>
+      <button class="btn btn-main btn-sm" data-act="sah" data-id="${t.id}">Sahkan bayaran</button>`;
+    else if (st === "Belum" || st === "Tertunggak") btn = `<button class="btn btn-line btn-sm" data-act="wa" data-id="${t.id}">WhatsApp peringatan</button>`;
+    else btn = `<button class="btn btn-line btn-sm" data-act="resit" data-id="${t.id}">Lihat resit</button>`;
+    return `<li class="py-3 border-t" style="border-color:#E3ECE6">
+      <div class="flex justify-between items-center gap-2"><span class="font-semibold">${t.nama}</span>${badge(st)}</div>
+      <div class="flex justify-between items-center gap-2 mt-1 flex-wrap"><span class="text-sm">${rm(jumlah(t))}</span><span class="flex gap-2 flex-wrap">${btn}</span></div></li>`;
+  }).join("");
+
+  return `
+    <section class="card p-5 mb-4">
+      <p class="text-sm" style="color:#4A5F55">Kutipan ${bulanLabel(bill.bulan)}</p>
+      <p class="text-3xl font-extrabold">${rm(masuk)} <span class="text-base font-semibold" style="color:#4A5F55">daripada ${rm(total)}</span></p>
+      <div class="h-3 rounded-full mt-3" style="background:#E3ECE6"><div class="h-3 rounded-full" style="background:#1F5D4A;width:${pct}%"></div></div>
+      <div class="flex gap-6 mt-4 text-sm"><span><strong>${tunggu}</strong> resit menunggu semakan</span><span><strong>${belum}</strong> belum bayar</span></div>
+    </section>
+    <section class="card p-5 mb-4"><h3 class="font-bold mb-1">Senarai penyewa</h3><ul>${list}</ul></section>
+    <section class="card p-5 mb-4">
+      <h3 class="font-bold mb-3">Jana bil bulan baru</h3>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="text-sm font-semibold">Bulan</label><input id="gBulan" type="month" value="${bill.bulan}"></div>
+        <div><label class="text-sm font-semibold">Tarikh akhir bayar</label><input id="gAkhir" type="date" value="${bill.akhir}"></div>
+        <div><label class="text-sm font-semibold">Bil TNB (RM)</label><input id="gTnb" type="number" step="0.01" value="${bill.tnb}" data-calc></div>
+        <div><label class="text-sm font-semibold">Bil air (RM)</label><input id="gAir" type="number" step="0.01" value="${bill.air}" data-calc></div>
+        <div><label class="text-sm font-semibold">Bil WiFi (RM)</label><input id="gWifi" type="number" step="0.01" value="${bill.wifi}" data-calc></div>
+      </div>
+      <p class="text-sm mt-3">Kongsi utiliti seorang: <strong id="gSplit">${rm(utiliti())}</strong> (${aktif().length} penyewa aktif)</p>
+      <button class="btn btn-main w-full mt-3" data-act="jana">Jana bil untuk semua penyewa</button>
+    </section>
+    <button class="btn btn-line" data-act="lock">Kunci dashboard</button>`;
+}
+
+/* ===== TINDAKAN ===== */
+const actions = {
+  view(el){ S.view = el.dataset.v; render(); },
+  login(){
+    const id = $("selNama").value, t = tenants.find(x => x.id === id);
+    if ($("inMatrik").value.trim() !== t.matrik.slice(-4)) return toast("No. Matrik tidak sepadan. Cuba semula.");
+    S.me = id; S.file = null; render();
+  },
+  logout(){ S.me = null; render(); },
+  salin(){ navigator.clipboard.writeText(BANK.no.replace(/\s/g,"")).then(() => toast("No. akaun disalin"), () => toast("Gagal salin. Salin secara manual.")); },
+  hantar(){
+    if (!S.file) return toast("Pilih gambar resit dahulu.");
+    pay[S.me] = { status: "Menunggu", resit: S.file }; S.file = null;
+    toast("Resit dihantar. Menunggu pengesahan."); render();
+  },
+  pin(){ if ($("inPin").value === ADMIN_PIN){ S.admin = true; render(); } else toast("PIN salah."); },
+  lock(){ S.admin = false; render(); },
+  resit(el){ const p = pay[el.dataset.id];
+    openModal(`<h3 class="font-bold mb-2">Resit ${tenants.find(t => t.id === el.dataset.id).nama}</h3>
+      ${p.resit ? `<img src="${p.resit}" class="rounded-lg w-full" alt="Resit pembayaran">` : "<p>Belum ada resit.</p>"}`); },
+  sah(el){ pay[el.dataset.id].status = "Sah"; toast("Bayaran disahkan"); render(); },
+  wa(el){
+    const t = tenants.find(x => x.id === el.dataset.id);
+    const msg = `Assalamualaikum ${t.nama}, peringatan mesra bayaran sewa dan utiliti bulan ${bulanLabel(bill.bulan)} berjumlah ${rm(jumlah(t))}. Sila bayar sebelum ${bill.akhir.split("-").reverse().join("/")} dan hantar resit melalui aplikasi. Terima kasih.`;
+    window.open(`https://wa.me/${t.tel}?text=${encodeURIComponent(msg)}`, "_blank");
+  },
+  jana(){
+    const n = id => parseFloat($(id).value) || 0;
+    if (!$("gBulan").value || !$("gAkhir").value) return toast("Isi bulan dan tarikh akhir.");
+    bill = { bulan: $("gBulan").value, akhir: $("gAkhir").value, tnb: n("gTnb"), air: n("gAir"), wifi: n("gWifi") };
+    aktif().forEach(t => pay[t.id] = { status: "Belum", resit: null });
+    toast(`Bil ${bulanLabel(bill.bulan)} dijana: ${rm(utiliti())} utiliti seorang`); render();
+  },
+  closeModal
+};
+
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-act]");
+  if (el && actions[el.dataset.act]) actions[el.dataset.act](el);
+});
+document.addEventListener("input", e => {
+  if (e.target.hasAttribute("data-calc")){
+    const n = id => parseFloat($(id).value) || 0;
+    $("gSplit").textContent = rm(Math.ceil(((n("gTnb")+n("gAir")+n("gWifi")) / Math.max(aktif().length,1)) * 100) / 100);
+  }
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "inResit" && e.target.files[0]){
+    const r = new FileReader();
+    r.onload = () => { S.file = r.result; const p = $("prev"); p.src = r.result; p.classList.remove("hidden"); };
+    r.readAsDataURL(e.target.files[0]);
+  }
+});
+render();
+</script>
+</body>
+</html>
